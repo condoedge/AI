@@ -22,4 +22,10 @@ class QueryGenerationResult
     {
         return $this->cypher !== null && $this->cypher !== '';
     }
+
+    /** Whether this turn reads data of its own: a written query, or a calculation the application computes. */
+    public function readsData(): bool
+    {
+        return $this->hasCypher() || is_array($this->metadata['application_calculation'] ?? null);
+    }
 }

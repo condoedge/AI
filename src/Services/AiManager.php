@@ -23,6 +23,7 @@ use Condoedge\Ai\Services\Actions\Attach\AttachedActions;
 use Condoedge\Ai\Services\Context\FileContextProvider;
 use Condoedge\Ai\Services\Digest\DigestRunner;
 use Condoedge\Ai\Services\Query\ApplicationCalculation;
+use Condoedge\Ai\Services\Retrieval\CalculationMatcher;
 use Condoedge\Ai\Services\Retrieval\SimilarQuerySearcher;
 use Condoedge\Ai\Services\Query\EmptyResultInspector;
 use Condoedge\Ai\Services\Query\FanOutCollapse;
@@ -3845,16 +3846,25 @@ class AiManager
     private function computedByApplication(array $calculation, mixed $user): QueryExecutionResult
     {
         $metadata = ['source' => 'application', 'calculation' => $calculation['key']];
+        $denied = fn (string $entity): QueryExecutionResult => new QueryExecutionResult(
+            metadata: $metadata + ['execution_error' => SecurityException::class],
+            errors: [['message' => "You do not have permission to query {$entity} data"]],
+        );
+
+        // The audience a written query is held to when it runs (AiSecurityService), whatever matching
+        // recorded: a turn whose matching could not judge offered calculations nobody filtered.
+        $entry = (array) config("ai.calculations.{$calculation['key']}", []);
+        $readable = Audiences::dataEntities($user);
+        if (!CalculationMatcher::readableBy($entry, $readable)) {
+            return $denied((string) array_values(array_diff(CalculationMatcher::labelsOf($entry), (array) $readable))[0]);
+        }
 
         // The same permission a written query needs for each entity it reads: a resolver narrows
         // rows, it does not decide whether this user reads the calculation at all.
         $adapter = app(\Condoedge\Ai\Contracts\AiAuthAdapterInterface::class);
         foreach ($adapter->isEnabled() ? (array) config("ai.calculations.{$calculation['key']}.entities", []) : [] as $entity) {
             if ($user === null || $adapter->getTeamsWithPermission($user, (string) $entity) === []) {
-                return new QueryExecutionResult(
-                    metadata: $metadata + ['execution_error' => SecurityException::class],
-                    errors: [['message' => "You do not have permission to query {$entity} data"]],
-                );
+                return $denied((string) $entity);
             }
         }
 
@@ -3908,7 +3918,7 @@ class AiManager
      * question it leaves the turn whenever the asker's audience limits what they read (a figure the app
      * does not show them never reaches them through a PDF); help articles stay. Where documents are
      * searched after the data part ({@see self::documentsAfterData()}), a turn with rows has no documents
-     * at all. A question that audience's data could not even be queried for is out of their reach, and
+     * at all. A question that audience's data could not even be read for is out of their reach, and
      * the answer says so. Wherever uploaded files stay, FileContextSection asks the answer to name their
      * document and year.
      */
@@ -3922,7 +3932,7 @@ class AiManager
         $hasRows = !empty($ctx->executionResult->data);
         $limited = Audiences::dataEntities($user) !== null;
 
-        $ctx->dataOutOfReach = $isDataQuestion && $limited && !$hasRows && !$ctx->queryResult->hasCypher();
+        $ctx->dataOutOfReach = $isDataQuestion && $limited && !$hasRows && !$ctx->queryResult->readsData();
 
         $files = (array) ($ctx->fileContext['relevant_files'] ?? []);
         $kept = array_values(array_filter($files, fn ($file) => ($file['source'] ?? '') === 'physical'));
@@ -4818,8 +4828,10 @@ class AiManager
      */
     private function composeFinalResponse(string $question, PipelineContext $ctx, array $options, string &$branch): array
     {
-        // A selected skill grounds an answer as retrieved files do: no rows is then not "nothing found".
-        $hasFileContext = !empty($ctx->fileContext['relevant_files'] ?? []) || !empty($ctx->skill['references'] ?? []);
+        // A selected skill grounds a question asking for knowledge as retrieved files do; a data
+        // question is grounded by its rows only, so its failure, refusal or empty result stays honest.
+        $hasFileContext = !empty($ctx->fileContext['relevant_files'] ?? [])
+            || (!empty($ctx->skill['references'] ?? []) && $ctx->qu->questionType !== 'data_query');
         $skillOnly = empty($ctx->fileContext['relevant_files'] ?? []) && !empty($ctx->skill['references'] ?? []);
         $hasData = !empty($ctx->executionResult->data);
         $ctx->askerFacts = Audiences::askerFacts($options['user'] ?? null);
@@ -4845,7 +4857,7 @@ class AiManager
         // Nothing this user may list (ListedRecords): "none found" would say the records do not exist.
         $nothingListed = ($ctx->executionResult->metadata['listed_records_narrowed'] ?? false) === true;
 
-        // Whether THIS turn ran its own data query. Authoritative for export
+        // Whether THIS turn read data of its own (a query or an application calculation). Authoritative for export
         // sourcing: when the current question generated a query that returned
         // zero rows, the honest outcome is "no rows matched" — falling back to
         // the PREVIOUS turn's (unrelated) result would export wrong data under
@@ -4856,7 +4868,7 @@ class AiManager
         // where a freshly generated query is anaphora-suspect: the generator may
         // have re-anchored on a stale conversation focus (observed live: "excel
         // of it" after a members list exported the TEAM row instead).
-        $currentQueryRan = trim((string) $ctx->queryResult->cypher) !== '';
+        $currentQueryRan = $ctx->queryResult->readsData();
         $refersToPrevious = $ctx->qu->followUpReference;
 
         // Resolve the previous-result rows ONCE (re-executes the recorded cypher).

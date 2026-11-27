@@ -124,7 +124,7 @@ final class CalculationMatcher
         }
 
         $reachable = fn (string $key): bool => is_array($calculations[$key] ?? null)
-            && array_diff(self::labelsOf($calculations[$key]), $readable) === [];
+            && self::readableBy($calculations[$key], $readable);
 
         $kept = [];
         foreach ($matched as $key => $score) {
@@ -149,6 +149,16 @@ final class CalculationMatcher
         $description = is_string($calc['description'] ?? null) ? trim($calc['description']) : '';
 
         return trim($description !== '' ? "{$label} — {$description}" : $label);
+    }
+
+    /**
+     * Whether an asker reading $readable (null = no limit) reads every entity the calculation reads.
+     *
+     * @param list<string>|null $readable
+     */
+    public static function readableBy(array $calc, ?array $readable): bool
+    {
+        return $readable === null || array_diff(self::labelsOf($calc), $readable) === [];
     }
 
     /**
