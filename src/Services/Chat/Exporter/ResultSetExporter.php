@@ -63,9 +63,10 @@ class ResultSetExporter
 
     /**
      * Column-name patterns (PCRE, anchored, case-insensitive) treated as internal id-ish keys:
-     * anything ending in `_id`, and any leading-underscore meta key (e.g. `_owner_id`).
+     * anything ending in `_id` or `_ids` (a collected list of them: "bill_ids"), and any
+     * leading-underscore meta key (e.g. `_owner_id`).
      */
-    private const DEFAULT_INTERNAL_PATTERNS = ['/_id$/i', '/^_/'];
+    private const DEFAULT_INTERNAL_PATTERNS = ['/_ids?$/i', '/^_/'];
 
     /**
      * Whether Excel export is possible in this runtime.

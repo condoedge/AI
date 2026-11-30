@@ -120,6 +120,7 @@ class ResultSetExporterTest extends TestCase
                 'neo4j_id' => 'abc-123',
                 'unit_id' => 99,
                 '_owner_id' => 7,
+                'bill_ids' => [1714, 1362],
                 'name' => 'Alice',
                 'email' => 'alice@example.com',
                 'balance' => 100,
@@ -135,6 +136,8 @@ class ResultSetExporterTest extends TestCase
         $this->assertArrayNotHasKey('neo4j_id', $row);
         $this->assertArrayNotHasKey('unit_id', $row);
         $this->assertArrayNotHasKey('_owner_id', $row);
+        // A collected list of ids is internal too (eval board t17: "Bill Ids: 1714, 1362…").
+        $this->assertArrayNotHasKey('bill_ids', $row);
 
         // PII field hidden by the privacy policy is gone.
         $this->assertArrayNotHasKey('email', $row);

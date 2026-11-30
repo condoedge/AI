@@ -734,6 +734,7 @@ class ContextRetriever implements ContextRetrieverInterface
             return []; // could not judge: CalculationsSection falls back to label overlap
         }
 
+        $matched = CalculationMatcher::withCompanions($matched, $calculations);
         $reach = CalculationMatcher::withinReach($matched, $calculations, Audiences::dataEntities($options['user'] ?? auth()->user()));
         $ctx->selectionInfo['calculations'] = ['matched' => $reach['matched']] + ($reach['out_of_reach'] ? ['out_of_reach' => true, 'unreachable' => $matched] : []);
         $matched = $reach['matched'];

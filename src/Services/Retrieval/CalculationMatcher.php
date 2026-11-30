@@ -107,6 +107,30 @@ final class CalculationMatcher
     }
 
     /**
+     * The matches with the calculations each one declares under 'compare_with': calculations
+     * whose descriptions read alike (paid to a supplier / spent on a service) score within
+     * a few hundredths of each other, so the margin can keep the wrong one alone. Offered
+     * together, the query model reads the question and picks; a companion takes the score
+     * of the match that brought it when its own is lower.
+     *
+     * @param array<string, float> $matched
+     * @param array<int|string, mixed> $calculations
+     * @return array<string, float>
+     */
+    public static function withCompanions(array $matched, array $calculations): array
+    {
+        foreach ($matched as $key => $score) {
+            foreach ((array) ($calculations[$key]['compare_with'] ?? []) as $companion) {
+                if (is_string($companion) && is_array($calculations[$companion] ?? null)) {
+                    $matched[$companion] = max($score, $matched[$companion] ?? $score);
+                }
+            }
+        }
+
+        return $matched;
+    }
+
+    /**
      * The matches the asker can run: a calculation reading an entity outside $readable goes
      * (the model would improvise around it), replaced by its 'reachable_alternative' when it
      * declares one the asker can read. out_of_reach = something matched and nothing is left:

@@ -916,8 +916,11 @@ final class TableRenderer
     /** Whether the locale's currency pattern puts the symbol AFTER the number (¤ after the digits). */
     private function symbolFollows(?string $locale): bool
     {
-        if ($locale === null || $locale === '' || !class_exists(\NumberFormatter::class)) {
+        if ($locale === null || $locale === '') {
             return false;
+        }
+        if (!class_exists(\NumberFormatter::class)) {
+            return self::writtenTheFrenchWay($locale);
         }
 
         try {
@@ -945,11 +948,21 @@ final class TableRenderer
                     return $formatted;
                 }
             } catch (\Throwable $e) {
-                // fall through to the plain en formatting
+                // fall through to the plain formatting below
             }
         }
 
-        return number_format($value, 2, '.', ',');
+        // Without the intl extension French is still written as intl writes it ("8 780,29"):
+        // a French answer read "$8,780.29" on a server that lacked it.
+        return $locale !== null && self::writtenTheFrenchWay($locale)
+            ? number_format($value, 2, ',', "\u{202F}")
+            : number_format($value, 2, '.', ',');
+    }
+
+    /** A French locale (fr, fr_CA, fr-FR): comma decimals, narrow-space grouping, the symbol after. */
+    private static function writtenTheFrenchWay(string $locale): bool
+    {
+        return preg_match('/^fr(?:[_-]|$)/i', $locale) === 1;
     }
 
     // =========================================================================

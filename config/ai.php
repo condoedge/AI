@@ -1297,8 +1297,8 @@ return [
         // Internal id-ish column names always stripped from exports (case-insensitive).
         'internal_columns' => ['neo4j_id', 'element_id', 'elementid', '_id'],
 
-        // Column-name regexes treated as internal id-ish keys (anything ending _id, leading _).
-        'internal_patterns' => ['/_id$/i', '/^_/'],
+        // Column-name regexes treated as internal id-ish keys (anything ending _id or _ids, leading _).
+        'internal_patterns' => ['/_ids?$/i', '/^_/'],
 
         // Print stylesheet for PDF document exports; null = built-in (DejaVu Sans, unicode-safe).
         'pdf_document_styles' => null,

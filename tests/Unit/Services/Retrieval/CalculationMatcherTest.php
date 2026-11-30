@@ -169,4 +169,23 @@ class CalculationMatcherTest extends TestCase
         $this->assertSame(['matched' => [], 'out_of_reach' => true], CalculationMatcher::withinReach(['vault' => 0.5], self::REACH, ['Bill']));
         $this->assertSame(['matched' => [], 'out_of_reach' => false], CalculationMatcher::withinReach([], self::REACH, ['Bill']));
     }
+
+    /** @test */
+    public function a_match_brings_the_calculations_it_is_compared_with_then_reach_applies(): void
+    {
+        // Eval board t17: "payé en électricité" matched the supplier calculation alone, 0.05 above
+        // the one by expense account; with no supplier named it answered with every bill of the year.
+        $calculations = self::REACH + ['by_supplier' => ['label' => 'Suppliers', 'entities' => ['Bill'], 'compare_with' => ['ledger', 'gone']]];
+
+        $matched = CalculationMatcher::withCompanions(['by_supplier' => 0.46, 'ledger' => 0.40], $calculations);
+
+        // A companion takes the score of the match that brought it; an undeclared one is ignored.
+        $this->assertSame(['by_supplier' => 0.46, 'ledger' => 0.46], $matched);
+        // An asker who cannot read the ledger gets its alternative, beside the supplier one.
+        $this->assertSame(
+            ['matched' => ['by_supplier' => 0.46, 'bills' => 0.46], 'out_of_reach' => false],
+            CalculationMatcher::withinReach($matched, $calculations, ['Bill'])
+        );
+        $this->assertSame(['bills' => 0.5], CalculationMatcher::withCompanions(['bills' => 0.5], $calculations));
+    }
 }

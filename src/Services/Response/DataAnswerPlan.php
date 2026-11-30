@@ -479,7 +479,7 @@ final class DataAnswerPlan
             foreach ($this->masker->maskRows([$this->facts])[0] as $column => $value) {
                 $money = $this->isMoney((string) $column) && !is_bool($value) && $this->renderer->isNumericValue($value);
                 $lines[] = '- ' . $this->columnLabel((string) $column) . ': '
-                    . ($money ? $this->renderer->formatMoney($value, 'en') : $this->renderer->cell($value, true, 'en'));
+                    . ($money ? $this->renderer->formatMoney($value, $this->hostLocale()) : $this->renderer->cell($value, true, $this->hostLocale()));
             }
             $lines[] = '';
         }
@@ -2209,10 +2209,13 @@ final class DataAnswerPlan
         return in_array($column, $this->moneyColumns, true);
     }
 
-    /** A figure stated to the model: money (with the configured currency) for a money column. */
+    /**
+     * A figure stated to the model: money (with the configured currency) for a money column, written
+     * in the answer's language — the model copies it as given (eval board t17: "101,330.67 $" in French).
+     */
     private function figure(float $value, bool $money): string
     {
-        return $money ? $this->renderer->formatMoney($value, 'en') : $this->number($value);
+        return $money ? $this->renderer->formatMoney($value, $this->hostLocale()) : $this->number($value);
     }
 
     // =========================================================================
