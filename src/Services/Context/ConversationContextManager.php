@@ -102,7 +102,8 @@ class ConversationContextManager
 
         // Store result sample: the first 10 rows for an ordinary query turn (a
         // display sample — the follow-up export path recovers the full set by
-        // re-executing last_cypher_query). A DIGEST turn keeps its rows IN FULL:
+        // re-executing last_cypher_query, or for a calculation turn by running
+        // last_calculation again). A DIGEST turn keeps its rows IN FULL:
         // it records no cypher, so this sample IS the only source a follow-up
         // "export that" can materialize (B1 promises the file carries everything
         // shown), and the rows are already display-capped per source by the
@@ -143,6 +144,15 @@ class ConversationContextManager
             $snapshotUpdate['last_cypher_question'] = is_string($queryResult['question'] ?? null) ? $queryResult['question'] : null;
             // Always written with last_cypher_query, so the pair never mixes turns.
             $snapshotUpdate['last_generated_cypher'] = $generatedCypher;
+            // The calculation the rows came from ({key, values}), or null: a calculation has no
+            // cypher, so this is what a follow-up runs again (RecordedQuery). Always written with
+            // last_cypher_query, so the pair never mixes turns.
+            $calculation = $queryResult['metadata']['query']['application_calculation'] ?? null;
+            $snapshotUpdate['last_calculation'] = is_array($calculation)
+                && is_string($calculation['key'] ?? null) && trim($calculation['key']) !== ''
+                && is_array($calculation['values'] ?? null)
+                ? ['key' => $calculation['key'], 'values' => $calculation['values']]
+                : null;
             // The label of the records the rows ARE (the companion count's anchor,
             // stamped on capped / collapsed results), or null when unknown — it
             // names the subject a follow-up's requested attributes must belong to.
@@ -265,6 +275,7 @@ class ConversationContextManager
             'last_result_count' => $snapshot['last_result_count'] ?? 0,
             'last_cypher_query' => $snapshot['last_cypher_query'] ?? null,
             'last_cypher_question' => $snapshot['last_cypher_question'] ?? null,
+            'last_calculation' => $snapshot['last_calculation'] ?? null,
             // Older snapshots predate the split: their recorded query is the generated one.
             'last_generated_cypher' => $snapshot['last_generated_cypher'] ?? $snapshot['last_cypher_query'] ?? null,
             'last_anchor_label' => $snapshot['last_anchor_label'] ?? null,

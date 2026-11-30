@@ -159,6 +159,8 @@ class EvalRunner
         $generation = $stages->get('query_generation')['data'] ?? [];
         $execution = $stages->get('execution')['data'] ?? [];
         $files = $stages->get('file_context')['data']['files'] ?? [];
+        $skill = $stages->get('skill')['data'] ?? [];
+        $composition = $stages->get('composition')['data'] ?? [];
 
         return array_merge(ConversationInsights::traceSummary($metadata, null), [
             'question_type' => $understanding['qu']['question_type'] ?? null,
@@ -170,7 +172,10 @@ class EvalRunner
             'cypher' => $generation['cypher'] ?? null,
             'row_count' => $execution['row_count'] ?? null,
             'documents' => collect($files)->pluck('id')->unique()->values()->all(),
-            'skill' => array_intersect_key($stages->get('skill')['data'] ?? [], ['selected' => 1, 'references' => 1]),
+            // Selected is not used: the answer drew on the skill (and carries its disclaimer) only when 'used'.
+            'skill' => array_intersect_key($skill, ['selected' => 1, 'references' => 1])
+                + (($skill['selected'] ?? null) !== null ? ['used' => $composition['skill_used'] ?? false] : [])
+                + (is_string($composition['skill_used_by'] ?? null) ? ['used_by' => $composition['skill_used_by']] : []),
             'stages' => $stages->keys()->values()->all(),
             // Where the time went: a stage that runs more than once counts for all its runs.
             'stage_ms' => collect($metadata['trace']['stages'] ?? [])->filter(fn ($stage) => is_array($stage) && ($stage['ms'] ?? 0) >= 1)

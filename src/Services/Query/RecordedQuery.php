@@ -7,7 +7,8 @@ namespace Condoedge\Ai\Services\Query;
 use Condoedge\Ai\DTOs\QueryGenerationResult;
 
 /**
- * The query the conversation last got rows from, as a source for this turn's data.
+ * The source the conversation last got rows from, as a source for this turn's data: the query it
+ * ran, or, when the rows came from an application calculation (no query), that calculation.
  *
  * An answer is written from the rows of its own turn: the rows shown earlier are not available to
  * it. So a turn that needs what was already asked runs the recorded query again, through the same
@@ -17,7 +18,10 @@ use Condoedge\Ai\DTOs\QueryGenerationResult;
  *
  * PROVENANCE: the query is executed, so it comes ONLY from the pipeline-stamped conversation
  * snapshot, never from raw options. Only `$pii_…` parameters ride along: the snapshot is stored data,
- * so nothing else (a forged `ai_team_ids`) may enter the execution.
+ * so nothing else (a forged `ai_team_ids`) may enter the execution. A recorded calculation is checked
+ * again when it runs (AiManager::computedByApplication): its key must still be configured with a
+ * resolver and its values are cleaned (ApplicationCalculation::named), and the asker passes the same
+ * audience and permission gate as on a fresh calculation.
  */
 final class RecordedQuery
 {
@@ -32,15 +36,25 @@ final class RecordedQuery
         public readonly string $cypher,
         public readonly array $parameters,
         private readonly ?string $question,
+        /** @var array{key: string, values: array}|null The calculation the rows came from, when no query was recorded. */
+        public readonly ?array $calculation = null,
     ) {
     }
 
-    /** Null when the conversation recorded no query. */
+    /** Null when the conversation recorded no query and no calculation. A recorded query comes first. */
     public static function fromConversation(array $conversation): ?self
     {
+        $question = $conversation['last_cypher_question'] ?? null;
+        $question = is_string($question) ? $question : null;
+
         $cypher = $conversation['last_cypher_query'] ?? null;
         if (!is_string($cypher) || trim($cypher) === '') {
-            return null;
+            $calculation = $conversation['last_calculation'] ?? null;
+
+            return is_array($calculation) && is_string($calculation['key'] ?? null) && trim($calculation['key']) !== ''
+                && is_array($calculation['values'] ?? null)
+                ? new self('', [], $question, ['key' => $calculation['key'], 'values' => $calculation['values']])
+                : null;
         }
 
         $parameters = array_filter(
@@ -48,9 +62,8 @@ final class RecordedQuery
             static fn ($value, $key): bool => is_string($key) && preg_match('/^pii_[a-f0-9]{12}$/', $key) === 1 && is_string($value),
             ARRAY_FILTER_USE_BOTH
         );
-        $question = $conversation['last_cypher_question'] ?? null;
 
-        return new self($cypher, $parameters, is_string($question) ? $question : null);
+        return new self($cypher, $parameters, $question);
     }
 
     /** Whether this question is, words aside from case and punctuation, the one this query answered. */
@@ -59,9 +72,22 @@ final class RecordedQuery
         return $this->question !== null && self::normalized($this->question) !== '' && self::normalized($this->question) === self::normalized($question);
     }
 
-    /** This query as the turn's query, so everything after generation treats it as any other. */
+    /** This query (or calculation) as the turn's query, so everything after generation treats it as any other. */
     public function asQueryResult(string $reason): QueryGenerationResult
     {
+        if ($this->calculation !== null) {
+            return new QueryGenerationResult(
+                explanation: 'The calculation the conversation recorded, run again.',
+                confidence: 1.0,
+                metadata: [
+                    'source' => self::SOURCE,
+                    'recorded_query_reason' => $reason,
+                    'calculation' => $this->calculation['key'],
+                    'application_calculation' => $this->calculation,
+                ],
+            );
+        }
+
         return new QueryGenerationResult(
             cypher: $this->cypher,
             explanation: 'The query the conversation recorded, run again.',

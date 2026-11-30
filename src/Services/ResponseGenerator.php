@@ -16,6 +16,7 @@ use Condoedge\Ai\Services\Response\HostText;
 use Condoedge\Ai\Services\Response\NarrativeLinkFilter;
 use Condoedge\Ai\Services\Response\PiiMasker;
 use Condoedge\Ai\Services\Response\QueriedKinds;
+use Condoedge\Ai\Services\ResponseSections\SkillSection;
 use Condoedge\Ai\Services\ResponseSections\SystemPromptSection;
 use Condoedge\Ai\Services\ResponseSections\ResponseCurrentUserContextSection;
 use Condoedge\Ai\Services\ResponseSections\ResponseProjectContextSection;
@@ -216,6 +217,9 @@ class ResponseGenerator implements ResponseGeneratorInterface
             // narrative — the retry prompt quotes the draft, so it must never carry a
             // real value; a real value the model echoed is normalized to its token.
             $answer = $masker->maskText((string) $answer);
+            // The composer's mark that the answer draws on the skill: taken out before anything
+            // reads the answer, reported as metadata draws_on_skill (the disclaimer follows it).
+            [$answer, $drawsOnSkill] = SkillSection::takeMarker($answer);
 
             $answerLocale = $this->answerLocale($context, $options);
             $validator = $this->answerValidator(
@@ -229,13 +233,14 @@ class ResponseGenerator implements ResponseGeneratorInterface
                 $systemPrompt . "\n" . $userPrompt
             );
             $draft = $answer;
-            [$answer, $validation, $guardFlags] = $this->validateAnswer(
+            [$answer, $validation, $guardFlags, $drawsOnSkill] = $this->validateAnswer(
                 $validator,
                 $answer,
                 $systemPrompt,
                 $userPrompt,
                 $llmOptions,
-                PipelineObserverScope::for($context)
+                PipelineObserverScope::for($context),
+                $drawsOnSkill
             );
             $guardFlags += $this->truncationAndSelfReferenceFlags($validator, $validation, $draft, $answer, $tableMode, $plan);
 
@@ -372,6 +377,9 @@ class ResponseGenerator implements ResponseGeneratorInterface
             foreach ($guardFlags as $flag => $value) {
                 $metadata[$flag] = $value;
             }
+            if ($drawsOnSkill) {
+                $metadata['draws_on_skill'] = true;
+            }
 
             return [
                 'answer' => trim($answer),
@@ -399,10 +407,12 @@ class ResponseGenerator implements ResponseGeneratorInterface
      * (fewer violations needing the LLM, then fewer overall; ties go to the retry,
      * which was told about all of them) → deterministic patches → final validate.
      *
-     * Returns [answer, validation metadata, guard flags]: validation =
+     * Returns [answer, validation metadata, guard flags, draws on skill]: validation =
      * {violations_first, retried, violations_final, patched[, retry_skipped][, unresolved]}.
+     * A kept retry draws on the skill when it or the draft was marked: the retry is told
+     * to fix the draft, not to keep its mark (SkillSection::takeMarker).
      *
-     * @return array{0: string, 1: array<string, mixed>, 2: array<string, mixed>}
+     * @return array{0: string, 1: array<string, mixed>, 2: array<string, mixed>, 3: bool}
      */
     private function validateAnswer(
         AnswerValidator $validator,
@@ -410,7 +420,8 @@ class ResponseGenerator implements ResponseGeneratorInterface
         string $systemPrompt,
         string $userPrompt,
         array $llmOptions,
-        PipelineObserverInterface $observer
+        PipelineObserverInterface $observer,
+        bool $drawsOnSkill = false
     ): array {
         // "[1, art. 12]" is a citation: normalize it to the standard marker BEFORE judging,
         // so a cited answer is never retried as marker-less and its source links resolve.
@@ -436,10 +447,12 @@ class ResponseGenerator implements ResponseGeneratorInterface
             }
 
             if ($retry !== '') {
+                [$retry, $retryDrawsOnSkill] = SkillSection::takeMarker($retry);
                 $retry = $validator->normalizeAnnotatedCitations($retry);
                 $retryViolations = $validator->validate($retry);
                 if (AnswerValidator::severity($retryViolations) <= AnswerValidator::severity($first)) {
                     [$answer, $current] = [$retry, $retryViolations];
+                    $drawsOnSkill = $drawsOnSkill || $retryDrawsOnSkill;
                 }
             }
         }
@@ -472,7 +485,7 @@ class ResponseGenerator implements ResponseGeneratorInterface
                 : 'recovered';
         }
 
-        return [$answer, $validation, $flags];
+        return [$answer, $validation, $flags, $drawsOnSkill];
     }
 
     /**

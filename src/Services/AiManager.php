@@ -5213,7 +5213,7 @@ class AiManager
         }
 
         if ($exportSource === null && in_array($branch, ['data', 'knowledge_query', 'skill', 'partial_data'], true)) {
-            $responseResult = $this->withSkillDisclaimer($responseResult, $ctx);
+            $responseResult = $this->withSkillDisclaimer($responseResult, $ctx, $branch === 'skill');
         }
 
         if ($exportSource === null && in_array($branch, ['data', 'knowledge_query', 'skill', 'file_listing', 'empty_result', 'partial_data'], true)) {
@@ -5319,7 +5319,8 @@ class AiManager
     /**
      * Rows for a follow-up export ("give me that as an Excel"): re-EXECUTE the
      * previous turn's recorded cypher through the standard QueryExecutorInterface
-     * path so the export carries the FULL result set — for ordinary turns the
+     * path (or run its recorded calculation again, computedByApplication) so the
+     * export carries the FULL result set — for ordinary turns the
      * conversation snapshot only persists a 10-row display sample
      * (ConversationContextManager::recordResponse stores array_slice(data, 0, 10)),
      * which silently dropped rows from exports. Digest turns record no cypher but
@@ -5332,8 +5333,9 @@ class AiManager
      * generateAndExecute() — never a raw/unscoped execution path.
      *
      * Falls back to the recorded sample WITH honest sample metadata (complete
-     * computed against the recorded total row count) when the cypher is absent
-     * or re-execution fails, so the composer can disclose "showing X of N".
+     * computed against the recorded total row count) when neither a cypher nor a
+     * calculation is recorded or the re-run fails, so the composer can disclose
+     * "showing X of N". A recorded calculation the asker is now denied yields no rows.
      *
      * @return array{rows: array<int, array<string, mixed>>, meta: array{complete: bool, total_rows: int}, scoped?: bool}
      *         scoped: the tenant filter ran on the re-execution (absent for the sample fallback)
@@ -5419,6 +5421,24 @@ class AiManager
                 }
             } catch (\Throwable $e) {
                 \Log::warning('Previous-result export re-execution failed, falling back to sample: ' . $e->getMessage());
+            }
+        }
+
+        // A calculation turn records no cypher: its calculation runs again for this asker, through
+        // the same gate and resolver as a fresh one (the resolver's own scoping and cap), so the file
+        // carries every row and not the 10-row sample. A run this asker is denied exports nothing:
+        // rows they may no longer read never reach a file through the sample.
+        $calculation = RecordedQuery::fromConversation($conversation)?->calculation;
+        if ($calculation !== null) {
+            $result = $this->computedByApplication($calculation, $options['user'] ?? null);
+            if (($result->metadata['execution_error'] ?? null) === SecurityException::class) {
+                return ['rows' => [], 'meta' => ['complete' => false, 'total_rows' => 0]];
+            }
+            if (empty($result->errors) && !empty($result->data)) {
+                return [
+                    'rows' => $result->data,
+                    'meta' => ['complete' => count($result->data) >= $recordedCount, 'total_rows' => max(count($result->data), $recordedCount)],
+                ];
             }
         }
 
@@ -6077,10 +6097,26 @@ class AiManager
         }
     }
 
-    /** The skill's own line under an answer its references ground, in the question's language. */
-    private function withSkillDisclaimer(array $response, PipelineContext $ctx): array
+    /**
+     * The skill's own line, in the question's language, under an answer that uses the skill:
+     * composed from it alone ($skillIsTheGround), or marked by the composer as drawing on it
+     * (metadata draws_on_skill). A skill selected for the turn but not used adds nothing.
+     * Records metadata skill_used, and skill_used_by ('skill_branch' or 'composer_marked'), when one was selected.
+     */
+    private function withSkillDisclaimer(array $response, PipelineContext $ctx, bool $skillIsTheGround): array
     {
-        $disclaimer = empty($ctx->skill['references']) ? '' : (string) ($ctx->skill['disclaimer'][$ctx->qu->language] ?? '');
+        if (empty($ctx->skill['references'])) {
+            return $response;
+        }
+
+        $usedBy = match (true) {
+            $skillIsTheGround => 'skill_branch',
+            ($response['metadata']['draws_on_skill'] ?? false) === true => 'composer_marked',
+            default => null,
+        };
+        $response['metadata'] = ['skill_used' => $usedBy !== null] + ($usedBy !== null ? ['skill_used_by' => $usedBy] : [])
+            + (is_array($response['metadata'] ?? null) ? $response['metadata'] : []);
+        $disclaimer = $usedBy === null ? '' : (string) ($ctx->skill['disclaimer'][$ctx->qu->language] ?? '');
         $answer = $response['answer'] ?? null;
 
         if ($disclaimer === '' || !is_string($answer) || trim($answer) === '') {
@@ -6310,13 +6346,17 @@ class AiManager
     {
         $metadata = is_array($response['metadata'] ?? null) ? $response['metadata'] : [];
         $status = $metadata['response']['status'] ?? $metadata['status'] ?? null;
+        $composed = is_array($metadata['response'] ?? null) ? $metadata['response'] : $metadata;
 
         return [
             'branch' => $branch,
             'status' => is_string($status) ? $status : null,
             'answer_length' => mb_strlen((string) ($response['answer'] ?? '')),
             'referenced_files' => count((array) ($response['referenced_files'] ?? [])),
-        ] + (is_string($metadata['export_intent_unavailable'] ?? null)
+            // A selected skill is not a used one: the disclaimer follows use (withSkillDisclaimer).
+            'skill_used' => ($composed['skill_used'] ?? false) === true,
+        ] + (is_string($composed['skill_used_by'] ?? null) ? ['skill_used_by' => $composed['skill_used_by']] : [])
+            + (is_string($metadata['export_intent_unavailable'] ?? null)
             ? ['export_intent_unavailable' => $metadata['export_intent_unavailable']]
             : [])
             // Phase 8-B: the one validation pass (violation types first/final, retry, patches).
