@@ -47,9 +47,12 @@ class SkillSection extends BaseResponseSection
             . "for this user and their situation, and say so when it does not settle the question. "
             . "It is not a document of the user's: never cite it by number or name it as a file. "
             . "When the user's data is shown below, apply the knowledge to it; figures come from the data, never from an example here. "
-            . "When your answer explains, advises or applies anything from this knowledge (a rule, a delay, a method, advice, an interpretation) "
-            . "beyond what the data, the files or the page say, even when the figures come from the data, end it with a last line holding exactly "
-            . self::USED_MARKER . " and the application then adds its notice; leave it out only when the answer is purely where to click or the figures themselves.\n\n";
+            // What the answer does decides, not where it read it: a rule taken from a law text among the files needs the
+            // notice as much as one from this knowledge (eval loi-16: 5 of 17 rule answers went out without it).
+            . "When your answer states, explains or applies a rule, a delay, an obligation, advice or an interpretation, "
+            . "whether you take it from this knowledge or from the files (a law text, an article), even when the figures come from the data, "
+            . "end it with a last line holding exactly " . self::USED_MARKER . " and the application then adds its notice; "
+            . "leave it out when the answer is where to click, the steps of a screen, what a screen shows, or the figures themselves.\n\n";
 
         $instructions = trim((string) ($context->skill['instructions'] ?? ''));
         if ($instructions !== '') {
