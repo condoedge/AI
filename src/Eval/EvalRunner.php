@@ -102,7 +102,7 @@ class EvalRunner
             $metadata = $answer->assistantMessage?->metadata;
             $metadata = is_array($metadata) ? $metadata : [];
             $trace = $this->turnFacts($answer, $conversation, $askedAfter, $turn['page_context'] ?? null) + $this->traceSummary($metadata);
-            $grade = $this->grader->grade($answer->answer, $turn['grade'] ?? [], $trace['route'], $trace['documents'] ?? [], $trace + $this->evidence($answer, $user));
+            $grade = $this->grader->grade($answer->answer, $this->gradeOf($case, $turn), $trace['route'], $trace['documents'] ?? [], $trace + $this->evidence($answer, $user));
 
             $result->answer = $answer->answer;
             $result->passed = $grade['passed'];
@@ -137,6 +137,20 @@ class EvalRunner
         return $result;
     }
 
+    /**
+     * The turn's grade, and the audience its case's role means (config ai.eval.role_audiences,
+     * e.g. board => the host's board audience): a person the application now reads as another
+     * role fails on that, not on answers graded against the wrong screens (dev board runs 18-19
+     * were answered for a manager). A turn that states its own audience_is keeps it.
+     */
+    protected function gradeOf(array $case, array $turn): array
+    {
+        $grade = (array) ($turn['grade'] ?? []);
+        $audience = config('ai.eval.role_audiences.'.($case['role'] ?? ''));
+
+        return is_string($audience) && !array_key_exists('audience_is', $grade) ? $grade + ['audience_is' => $audience] : $grade;
+    }
+
     protected function actingUser(array $case): User
     {
         $user = EvalPanel::userModel()::findOrFail($case['user']);
@@ -169,8 +183,12 @@ class EvalRunner
             'audience' => is_array($metadata['audience'] ?? null) ? ($metadata['audience']['key'] ?? null) : null,
             'matched_calculations' => $understanding['matched_calculations'] ?? [],
             'calculation' => is_string($generation['calculation'] ?? null) ? $generation['calculation'] : null,
+            // What the model asked the calculation for: 0 rows from a name the data spells otherwise is told apart from 0 rows of data.
+            'calculation_values' => $generation['calculation_values'] ?? null,
             'cypher' => $generation['cypher'] ?? null,
             'row_count' => $execution['row_count'] ?? null,
+            // Why the query or calculation failed: dev board run 18 ended in the canned error with nothing to say why.
+            'execution_errors' => array_values(array_filter((array) ($execution['errors'] ?? []))) ?: null,
             'documents' => collect($files)->pluck('id')->unique()->values()->all(),
             // Selected is not used: the answer drew on the skill (and carries its disclaimer) only when 'used'.
             'skill' => array_intersect_key($skill, ['selected' => 1, 'references' => 1])

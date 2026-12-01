@@ -167,11 +167,8 @@ class AiEvalRun extends Model
     /** What answers the questions right now, so two runs can be told apart by what changed between them. */
     public static function testedNow(): array
     {
-        $head = @file_get_contents(base_path('.git/HEAD'));
-        $commit = $head && str_starts_with($head, 'ref: ') ? @file_get_contents(base_path('.git/'.trim(substr($head, 5)))) : $head;
-
         return [
-            'commit' => $commit ? substr(trim($commit), 0, 8) : null,
+            'commit' => static::appCommit(),
             'package' => static::packageVersion(),
             'model' => config('ai.llm_roles.response_generation.model'),
             // A role on another model than the answer's changes answers too.
@@ -179,6 +176,29 @@ class AiEvalRun extends Model
             // The assistant's settings and the entities it reads: an edit there changes answers as surely as a commit.
             'config' => substr(sha1((string) json_encode([config('ai'), config('entities')], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_UNESCAPED_UNICODE)), 0, 8),
         ];
+    }
+
+    /**
+     * The application's commit: the branch's ref file, else its line in packed-refs, where git keeps
+     * refs after a gc or a fresh clone (dev's runs recorded none, and an app change between two
+     * runs went unseen). Null without a .git folder.
+     */
+    protected static function appCommit(): ?string
+    {
+        $head = trim((string) @file_get_contents(base_path('.git/HEAD')));
+
+        if (!str_starts_with($head, 'ref: ')) {
+            return $head !== '' ? substr($head, 0, 8) : null;
+        }
+
+        $ref = trim(substr($head, 5));
+        $commit = trim((string) @file_get_contents(base_path('.git/'.$ref)));
+
+        if ($commit === '' && preg_match('/^([0-9a-f]{40}) '.preg_quote($ref, '/').'$/m', (string) @file_get_contents(base_path('.git/packed-refs')), $packed)) {
+            $commit = $packed[1];
+        }
+
+        return $commit !== '' ? substr($commit, 0, 8) : null;
     }
 
     /** The name a pasted conversation's run goes by in the history: its first question. */
