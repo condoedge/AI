@@ -214,6 +214,12 @@ final class DataAnswerPlan
     /** @var array<int, string> result columns whose source property is declared money (P-3) */
     private array $moneyColumns = [];
 
+    /** The money columns whose rows add up to a total (all of them, except for a calculation that does not say so). */
+    private array $summedColumns = [];
+
+    /** Whether the rows come from a host calculation (no query, no record ids). */
+    private bool $fromApplication = false;
+
     /** Table rows map 1:1 onto the result rows (row N of the summary IS result row N). */
     private bool $rowAligned = false;
 
@@ -519,7 +525,8 @@ final class DataAnswerPlan
                 'redact' => false,
                 'escape_markdown' => false,
                 'humanize_values' => true,
-                'locale' => 'en',
+                // Figures written as the user reads them, as FACTS and totals are: the model copies them.
+                'locale' => $this->hostLocale(),
                 // The columns are NAMED as the user's table heads them (the answer's language).
                 'header_locale' => $this->headerLocale(),
                 'variable_labels' => $this->variableLabels,
@@ -1015,9 +1022,16 @@ final class DataAnswerPlan
     {
         $this->rowsAreMaterial = ($context->queryResult->metadata['recorded_query_reason'] ?? null) === RecordedQuery::REASON_GENERATOR;
         $execution = $context->executionResult->metadata;
-        $this->moneyColumns = ($execution['source'] ?? null) === 'application'
-            ? MoneyColumns::declaredBy((string) ($execution['calculation'] ?? ''))
+        $this->fromApplication = ($execution['source'] ?? null) === 'application';
+        $calculation = explode('.', (string) ($execution['calculation'] ?? ''), 2)[0];
+        $this->moneyColumns = $this->fromApplication
+            ? MoneyColumns::declaredBy($calculation)
             : MoneyColumns::fromCypher($context->queryResult->cypher);
+        // A calculation's money is formatted as money; its rows are added up only when it says they add up
+        // ('rows_add_up'): balances per fund or per bank account at a date have no total.
+        $this->summedColumns = !$this->fromApplication || (bool) self::config("ai.calculations.{$calculation}.rows_add_up", false)
+            ? $this->moneyColumns
+            : [];
         $this->variableLabels = TableRenderer::variableLabels($context->queryResult->cypher);
         $this->subject = $this->subjectOf($context);
         $this->question = trim((string) preg_replace('/\s+/u', ' ', (string) $context->question));
@@ -2260,7 +2274,7 @@ final class DataAnswerPlan
         // P-3: only DECLARED MONEY columns (entity config metadata.money_properties,
         // mapped through the cypher projections) are summed; otherwise the model gets
         // the row count only.
-        foreach ($this->renderer->summableColumns($rows, $this->moneyColumns) as $column) {
+        foreach ($this->renderer->summableColumns($rows, $this->summedColumns) as $column) {
             if ($this->masker->maskedKind($column) === null) {
                 $spec['sums'][$column] = $this->renderer->sum($rows, $column);
             }
@@ -2426,7 +2440,9 @@ final class DataAnswerPlan
      */
     private function homonymGroups(): array
     {
-        if ($this->rowsAreMaterial) {
+        // Calculation rows carry no record ids: a parent repeated beside its children (a co-ownership beside
+        // each of its bank accounts) cannot be told from records sharing a name. Their notes say it when it matters.
+        if ($this->rowsAreMaterial || $this->fromApplication) {
             return [];
         }
 

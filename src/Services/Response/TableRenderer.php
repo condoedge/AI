@@ -45,6 +45,10 @@ final class TableRenderer
 
     private ResultSetExporter $exporter;
 
+    /** The money columns and header language of the table being built, for records nested in its cells. */
+    private array $nestedMoney = [];
+    private ?string $nestedHeaderLocale = null;
+
     public function __construct(?ResultSetExporter $exporter = null)
     {
         $this->exporter = $exporter ?? new ResultSetExporter();
@@ -852,7 +856,7 @@ final class TableRenderer
             return '';
         }
         if (is_bool($value)) {
-            return $value ? 'Yes' : 'No';
+            return $this->yesNo($value, $locale);
         }
         if (is_float($value) && $humanize && floor($value) === $value && abs($value) < PHP_INT_MAX) {
             return (string) (int) $value;
@@ -1292,6 +1296,8 @@ final class TableRenderer
             ? array_flip(array_filter($options['money_columns'], 'is_string'))
             : [];
         $dateOnly = $humanize ? $this->dateOnlyColumns($rows, $columns) : [];
+        // Records nested in a cell take this table's money and header language (nestedCell()).
+        [$this->nestedMoney, $this->nestedHeaderLocale] = [$money, $headerLocale];
 
         $matrix = [];
         $marked = 0;
@@ -1315,6 +1321,7 @@ final class TableRenderer
             }
             $matrix[] = $cells;
         }
+        [$this->nestedMoney, $this->nestedHeaderLocale] = [[], null];
 
         return [$headers, $matrix, $columns, $marked];
     }
@@ -1407,6 +1414,20 @@ final class TableRenderer
         return implode("\n\n", $blocks);
     }
 
+    /** True / false as the answer says them; 'Yes' / 'No' without a line for its language. */
+    private function yesNo(bool $value, ?string $locale): string
+    {
+        $key = $value ? 'ai.response.yes' : 'ai.response.no';
+
+        try {
+            $said = function_exists('trans') ? trans($key, [], $locale) : $key;
+        } catch (\Throwable $e) {
+            $said = $key;
+        }
+
+        return is_string($said) && $said !== $key ? $said : ($value ? 'Yes' : 'No');
+    }
+
     /** @param array<int|string, mixed> $value */
     private function nestedCell(array $value, bool $humanize, ?string $locale): string
     {
@@ -1415,9 +1436,15 @@ final class TableRenderer
         }
 
         if (!array_is_list($value)) {
+            // A record inside a cell reads as the table around it does: its fields named in the table's
+            // language and its declared money as money (dev: "Balance: 587228.62, Account: Encaisse" in French).
+            [$money, $headerLocale] = [$this->nestedMoney, $this->nestedHeaderLocale];
             $pairs = [];
             foreach ($value as $k => $v) {
-                $pairs[] = $this->label((string) $k) . ': ' . $this->cell($v, $humanize, $locale);
+                $shown = isset($money[(string) $k]) && $v !== null && !is_bool($v) && $this->isNumericValue($v)
+                    ? $this->formatMoney($v, $locale)
+                    : $this->cell($v, $humanize, $locale);
+                $pairs[] = $this->translateHeader($this->label((string) $k), $headerLocale) . ': ' . $shown;
             }
 
             return implode(', ', $pairs);

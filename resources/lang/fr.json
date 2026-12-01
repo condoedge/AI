@@ -218,6 +218,8 @@
     "ai.digest.source_failed": ":label n'a pas pu être vérifié pour le moment.",
     "ai.digest.title": "Éléments qui demandent votre attention",
     "ai.response.self_reference_marker": "c'est vous",
+    "ai.response.yes": "Oui",
+    "ai.response.no": "Non",
     "ai.response.self_reference_patch": "c'est vous — vos propres coordonnées",
     "ai.clarify.fallback_question": "Pouvez-vous préciser ce que vous voulez dire parmi ces options ?",
     "ai.clarify.page-scope": "Parlez-vous seulement de « :record », ou de toute votre organisation ?",

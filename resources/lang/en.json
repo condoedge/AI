@@ -218,6 +218,8 @@
     "ai.digest.source_failed": ":label could not be checked right now.",
     "ai.digest.title": "Items needing your attention",
     "ai.response.self_reference_marker": "that's you",
+    "ai.response.yes": "Yes",
+    "ai.response.no": "No",
     "ai.response.self_reference_patch": "that's you — your own contact details",
     "ai.clarify.fallback_question": "Could you clarify which of these you mean?",
     "ai.clarify.page-scope": "Do you mean « :record » only, or your whole organization?",
