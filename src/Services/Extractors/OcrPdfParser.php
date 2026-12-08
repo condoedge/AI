@@ -7,6 +7,7 @@ use RuntimeException;
 use Smalot\PdfParser\Parser;
 use Throwable;
 use thiagoalessio\TesseractOCR\TesseractOCR;
+use thiagoalessio\TesseractOCR\UnsuccessfulCommandException;
 
 class OcrPdfParser implements PdfParserInterface
 {
@@ -250,7 +251,17 @@ class OcrPdfParser implements PdfParserInterface
             // Some Tesseract installations do not provide the `tsv` config; fall back to plain OCR.
         }
 
-        return $plainOcr->run();
+        try {
+            return $plainOcr->run();
+        } catch (UnsuccessfulCommandException $e) {
+            // A page without text gives no output and at most "Empty page!!": one blank page must not lose the whole document.
+            $returned = (string) strstr($e->getMessage(), 'Returned message:');
+            if (trim(str_replace(['Returned message:', 'Empty page!!'], '', $returned)) === '') {
+                return '';
+            }
+
+            throw $e;
+        }
     }
 
     private function resolveOcrLanguage(?string $tesseractExecutable): string
