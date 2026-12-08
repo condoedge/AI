@@ -5,6 +5,7 @@ namespace Condoedge\Ai\Services\Extractors;
 use Condoedge\Ai\Contracts\FileExtractorInterface;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\Element\AbstractContainer;
+use PhpOffice\PhpWord\Element\Table;
 use PhpOffice\PhpWord\Element\Text;
 use PhpOffice\PhpWord\Element\TextRun;
 
@@ -149,14 +150,20 @@ class DocxExtractor implements FileExtractorInterface
             return $element->getText();
         }
 
+        // A run also holds links: an email address in a list of owners is usually one.
         if ($element instanceof TextRun) {
-            $text = [];
-            foreach ($element->getElements() as $textElement) {
-                if ($textElement instanceof Text) {
-                    $text[] = $textElement->getText();
-                }
-            }
-            return implode('', $text);
+            return implode('', array_map(fn($child) => $this->extractTextFromElement($child), $element->getElements()));
+        }
+
+        // A list of owners or units is usually a table: each row comes out on one line.
+        if ($element instanceof Table) {
+            return implode("\n", array_map(
+                fn($row) => implode(' | ', array_map(
+                    fn($cell) => trim(preg_replace('/\s+/u', ' ', $this->extractTextFromContainer($cell))),
+                    $row->getCells()
+                )),
+                $element->getRows()
+            ));
         }
 
         if ($element instanceof AbstractContainer) {
