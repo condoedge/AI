@@ -680,6 +680,7 @@ return [
     'llm_roles' => [
         // A role's 'temperature' => null sends no temperature (models that only take the default).
         // A role's 'reasoning_effort' => 'none'|'low'|... is sent as is (OpenAI); unset, not sent.
+        // A role's 'request_timeout' => seconds a request may take (default 60): a model writing a long answer needs more.
         // 'query_understanding' => ['model' => 'gpt-4o-mini', 'temperature' => 0.0],
         // 'query_generation' => null,  // uses default
         // 'response_generation' => ['model' => 'gpt-4o-mini'],

@@ -33,6 +33,14 @@ class OpenAiLlmProviderTest extends TestCase
         $this->assertInstanceOf(OpenAiLlmProvider::class, $provider);
     }
 
+    public function test_a_request_may_take_the_seconds_its_config_gives()
+    {
+        $timeout = fn(OpenAiLlmProvider $provider) => (new \ReflectionMethod($provider, 'requestTimeoutSeconds'))->invoke($provider);
+
+        $this->assertSame(60, $timeout(new OpenAiLlmProvider(['api_key' => 'sk-test123'])));
+        $this->assertSame(240, $timeout(new OpenAiLlmProvider(['api_key' => 'sk-test123', 'request_timeout' => 240])));
+    }
+
     public function test_constructor_accepts_minimal_config()
     {
         $config = [
