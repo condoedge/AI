@@ -40,6 +40,9 @@ abstract class AbstractHttpLlmProvider implements LlmProviderInterface, ReportsT
     /** Config `circuit_breaker`: the breaker this provider fails under (default: the shared one). */
     private string $breakerName = self::SHARED_BREAKER;
 
+    /** Config `request_timeout`: seconds a request may take (default 60). A long document read writes for longer. */
+    private int $requestTimeout = 60;
+
     private ?CircuitBreaker $circuitBreaker = null;
     private ?RetryPolicy $retryPolicy = null;
 
@@ -57,7 +60,7 @@ abstract class AbstractHttpLlmProvider implements LlmProviderInterface, ReportsT
     private ?\CurlHandle $curl = null;
 
     /**
-     * @param array $config Provider config (api_key, model, temperature, max_tokens)
+     * @param array $config Provider config (api_key, model, temperature, max_tokens, request_timeout)
      * @throws Exception If the API key is missing
      */
     public function __construct(array $config)
@@ -73,6 +76,7 @@ abstract class AbstractHttpLlmProvider implements LlmProviderInterface, ReportsT
         $this->breakerName = is_string($config['circuit_breaker'] ?? null) && trim($config['circuit_breaker']) !== ''
             ? trim($config['circuit_breaker'])
             : self::SHARED_BREAKER;
+        $this->requestTimeout = max(1, (int) ($config['request_timeout'] ?? 60));
     }
 
     /**
@@ -660,7 +664,7 @@ abstract class AbstractHttpLlmProvider implements LlmProviderInterface, ReportsT
 
     protected function requestTimeoutSeconds(): int
     {
-        return 60;
+        return $this->requestTimeout;
     }
 
     protected function streamingTimeoutSeconds(): int
